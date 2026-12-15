@@ -1,10 +1,13 @@
 
 import React from 'react';
-import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
+import { HashRouter as Router, Routes, Route } from 'react-router-dom';
+
 import { AuthProvider } from './context/AuthContext';
 import { CartProvider } from './context/CartContext';
+
 import Header from './components/Header';
 import Footer from './components/Footer';
+
 import Home from './pages/Home';
 import Menu from './pages/Menu';
 import Login from './pages/Login';
@@ -21,9 +24,10 @@ function App() {
   return (
     <AuthProvider>
       <CartProvider>
-        <Router basename="/FoodieHub">
+        <Router>
           <div className="min-h-screen flex flex-col">
             <Header />
+
             <main className="flex-grow">
               <Routes>
                 <Route path="/" element={<Home />} />
@@ -36,9 +40,13 @@ function App() {
                 <Route path="/admin" element={<Admin />} />
                 <Route path="/orders" element={<OrderHistory />} />
                 <Route path="/track/:orderId" element={<OrderTracking />} />
-                <Route path="/mock-bkash-payment" element={<MockBkashPayment />} />
+                <Route
+                  path="/mock-bkash-payment"
+                  element={<MockBkashPayment />}
+                />
               </Routes>
             </main>
+
             <Footer />
           </div>
         </Router>
