@@ -17,8 +17,10 @@ const app = express();
 app.use(cors());
 app.use(express.json());
 
-// MONGODB CONNECTION 
-mongoose.connect('mongodb://localhost:27017/foodiehub')
+// MONGODB CONNECTION
+const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://localhost:27017/foodiehub';
+
+mongoose.connect(MONGODB_URI)
   .then(() => console.log('✅ MongoDB connected'))
   .catch(err => console.log('❌ MongoDB error:', err.message));
 
@@ -26,7 +28,9 @@ mongoose.connect('mongodb://localhost:27017/foodiehub')
 mongoose.connection.on('disconnected', () => {
   console.log('❌ MongoDB disconnected! Attempting to reconnect...');
   setTimeout(() => {
-    mongoose.connect('mongodb://localhost:27017/foodiehub');
+    mongoose.connect(MONGODB_URI).catch(err =>
+      console.log('❌ MongoDB reconnect error:', err.message)
+    );
   }, 5000);
 });
 
@@ -34,24 +38,29 @@ mongoose.connection.on('error', (err) => {
   console.error('❌ MongoDB error:', err);
 });
 
-//  MODELS 
+
+// MODELS
 const User = require('./models/User');
 const FoodItem = require('./models/FoodItem');
 const Order = require('./models/Order');
 
+const JWT_SECRET = process.env.JWT_SECRET || 'local-development-only-secret';
+
 // AUTH
 const generateToken = (userId) => {
-  return jwt.sign({ userId }, 'secret123', { expiresIn: '30d' });
+  return jwt.sign({ userId }, JWT_SECRET, { expiresIn: '30d' });
 };
 
-// AUTH MIDDLEWARE 
+// AUTH MIDDLEWARE
 const auth = async (req, res, next) => {
   try {
     const token = req.header('Authorization')?.replace('Bearer ', '');
+
     if (!token) {
       return res.status(401).json({ message: 'Please authenticate' });
     }
-    const decoded = jwt.verify(token, 'secret123');
+
+    const decoded = jwt.verify(token, JWT_SECRET);
     const user = await User.findById(decoded.userId);
     if (!user) {
       return res.status(401).json({ message: 'User not found' });
@@ -162,14 +171,21 @@ app.get('/api/food/categories', async (req, res) => {
 const adminAuth = async (req, res, next) => {
   try {
     const token = req.header('Authorization')?.replace('Bearer ', '');
-    if (!token) return res.status(401).json({ message: 'Please authenticate' });
-    const decoded = jwt.verify(token, 'secret123');
+
+    if (!token) {
+      return res.status(401).json({ message: 'Please authenticate' });
+    }
+
+    const decoded = jwt.verify(token, JWT_SECRET);
     const user = await User.findById(decoded.userId);
+
     if (!user || user.role !== 'admin') {
       return res.status(403).json({ message: 'Access denied. Admin only.' });
     }
+
     req.user = user;
     next();
+
   } catch (error) {
     res.status(401).json({ message: 'Please authenticate' });
   }
@@ -552,16 +568,19 @@ app.get('/', (req, res) => {
   });
 });
 
-//  SERVER 
-const PORT = 5000;
+// SERVER
+const PORT = process.env.PORT || 5000;
+
 const server = app.listen(PORT, () => {
-  console.log(`🚀 Server running on http://localhost:${PORT}`);
+  console.log(`🚀 Server running on port ${PORT}`);
 });
+
 server.timeout = 30000;
 
-// ✅ Graceful Shutdown - Fixed for Mongoose 7+
+// Graceful Shutdown
 process.on('SIGINT', async () => {
   console.log('🛑 Shutting down gracefully...');
+
   try {
     await mongoose.connection.close();
     console.log('✅ MongoDB connection closed');
