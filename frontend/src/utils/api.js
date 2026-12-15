@@ -8,7 +8,7 @@ const api = axios.create({
   },
 });
 
-// Request interceptor - Token যোগ করুন
+// Request interceptor - Add Token
 api.interceptors.request.use(
   (config) => {
     const token = localStorage.getItem('token');
@@ -24,13 +24,12 @@ api.interceptors.request.use(
   }
 );
 
-// Response interceptor - 401 Error Handle
+// Response interceptor - Handle 401 Error
 api.interceptors.response.use(
   (response) => response,
   (error) => {
     if (error.response && error.response.status === 401) {
       localStorage.removeItem('token');
-      window.location.href = `${import.meta.env.BASE_URL}login`;
     }
 
     return Promise.reject(error);
