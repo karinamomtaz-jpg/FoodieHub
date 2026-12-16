@@ -1,19 +1,31 @@
+
 // Mock bKash Service - Demo/Presentation Purpose Only
+
 class MockBkashService {
   constructor() {
     this.transactions = new Map();
     this.paymentIDCounter = 1000;
   }
 
-  // ✅ Generate Mock Payment with Amount
+  // Generate Mock Payment
   async createPayment(amount, orderId, customerInfo) {
     const paymentID = `MOCK-PAY-${++this.paymentIDCounter}`;
-    const bkashURL = `${process.env.FRONTEND_URL || 'http://localhost:5173'}/mock-bkash-payment?paymentID=${paymentID}&orderId=${orderId}&amount=${amount}`;
+
+    const frontendURL = (
+      process.env.FRONTEND_URL ||
+      'https://karinamomtaz-jpg.github.io/FoodieHub'
+    ).replace(/\/+$/, '');
+
+    const bkashURL =
+      `${frontendURL}/#/mock-bkash-payment` +
+      `?paymentID=${encodeURIComponent(paymentID)}` +
+      `&orderId=${encodeURIComponent(orderId)}` +
+      `&amount=${encodeURIComponent(amount)}`;
 
     this.transactions.set(paymentID, {
       paymentID,
       orderId,
-      amount: amount,
+      amount,
       customerInfo,
       status: 'PENDING',
       createdAt: new Date()
@@ -23,34 +35,51 @@ class MockBkashService {
       success: true,
       paymentID,
       bkashURL,
-      amount: amount,
+      amount,
       createTime: new Date().toISOString()
     };
   }
 
-  // ✅ Execute Mock Payment
+  // Execute Mock Payment
   async executePayment(paymentID) {
     const transaction = this.transactions.get(paymentID);
+
     if (!transaction) {
       throw new Error('Payment not found');
     }
 
+    if (transaction.status === 'COMPLETED') {
+      return {
+        success: true,
+        transactionID: transaction.transactionID,
+        amount: transaction.amount,
+        merchantInvoiceNumber:
+          `INV-${transaction.orderId.slice(-8)}`
+      };
+    }
+
     transaction.status = 'COMPLETED';
     transaction.completedAt = new Date();
+    transaction.transactionID = `MOCK-TRX-${Date.now()}`;
 
     return {
       success: true,
-      transactionID: `MOCK-TRX-${Date.now()}`,
+      transactionID: transaction.transactionID,
       amount: transaction.amount,
-      merchantInvoiceNumber: `INV-${transaction.orderId.slice(-8)}`
+      merchantInvoiceNumber:
+        `INV-${transaction.orderId.slice(-8)}`
     };
   }
 
-  // ✅ Query Payment Status
+  // Query Payment Status
   async queryPayment(paymentID) {
     const transaction = this.transactions.get(paymentID);
+
     if (!transaction) {
-      return { success: false, status: 'NOT_FOUND' };
+      return {
+        success: false,
+        status: 'NOT_FOUND'
+      };
     }
 
     return {
@@ -62,13 +91,9 @@ class MockBkashService {
     };
   }
 
-  // ✅ Get All Transactions (Admin)
+  // Get All Transactions
   async getAllTransactions() {
-    const all = [];
-    for (const [key, value] of this.transactions) {
-      all.push({ paymentID: key, ...value });
-    }
-    return all;
+    return Array.from(this.transactions.values());
   }
 }
 
