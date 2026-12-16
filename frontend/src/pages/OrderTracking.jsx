@@ -1,3 +1,4 @@
+
 import React, { useState, useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import api from '../utils/api';
@@ -15,16 +16,24 @@ const OrderTracking = () => {
         setOrder(response.data);
       } catch (error) {
         console.error('Error fetching order:', error);
-        setError(error.message);
+        setError(error.response?.data?.message || error.message);
       } finally {
         setLoading(false);
       }
     };
+
     fetchOrder();
   }, [orderId]);
 
+  const steps = [
+    'pending',
+    'confirmed',
+    'preparing',
+    'out_for_delivery',
+    'delivered'
+  ];
+
   const getStatusStep = (status) => {
-    const steps = ['pending', 'confirmed', 'preparing', 'out_for_delivery', 'delivered'];
     return steps.indexOf(status);
   };
 
@@ -36,6 +45,7 @@ const OrderTracking = () => {
       out_for_delivery: 'bg-purple-500',
       delivered: 'bg-green-500'
     };
+
     return colors[status] || 'bg-gray-400';
   };
 
@@ -47,6 +57,7 @@ const OrderTracking = () => {
       out_for_delivery: 'Out for Delivery',
       delivered: 'Delivered'
     };
+
     return labels[status] || status;
   };
 
@@ -62,68 +73,133 @@ const OrderTracking = () => {
     return (
       <div className="container mx-auto px-4 py-8 text-center">
         <p className="text-red-500">Error: {error}</p>
-        <Link to="/orders" className="mt-4 inline-block bg-orange-500 text-white px-6 py-2 rounded-lg hover:bg-orange-600">
+        <Link
+          to="/orders"
+          className="mt-4 inline-block bg-orange-500 text-white px-6 py-2 rounded-lg hover:bg-orange-600"
+        >
           Back to Orders
         </Link>
       </div>
     );
   }
 
-  const currentStep = getStatusStep(order?.status || 'pending');
-  const steps = ['pending', 'confirmed', 'preparing', 'out_for_delivery', 'delivered'];
+  const currentStatus = order?.status || 'pending';
+  const currentStep = getStatusStep(currentStatus);
+  const progress = currentStep >= 0
+    ? (currentStep / (steps.length - 1)) * 100
+    : 0;
 
   return (
     <div className="container mx-auto px-4 py-8">
-      <h2 className="text-3xl font-bold mb-6">📍 Track Your Order</h2>
-      
+
+      <h2 className="text-3xl font-bold mb-6">
+        📍 Track Your Order
+      </h2>
+
       <div className="bg-white rounded-lg shadow-md p-6 mb-6">
-        <div className="flex justify-between items-center mb-4">
+
+        {/* Order Information */}
+        <div className="flex justify-between items-center mb-8">
           <div>
-            <p className="text-sm text-gray-500">Order ID: #{orderId?.slice(-8)}</p>
             <p className="text-sm text-gray-500">
-              Placed on: {order?.orderDate ? new Date(order.orderDate).toLocaleDateString() : 'N/A'}
+              Order ID: #{orderId?.slice(-8)}
+            </p>
+
+            <p className="text-sm text-gray-500">
+              Placed on: {
+                order?.orderDate
+                  ? new Date(order.orderDate).toLocaleDateString()
+                  : 'N/A'
+              }
             </p>
           </div>
-          <span className={`px-3 py-1 rounded-full text-white text-sm ${getStatusColor(order?.status || 'pending')}`}>
-            {getStatusLabel(order?.status || 'pending')}
+
+          <span
+            className={`px-3 py-1 rounded-full text-white text-sm ${getStatusColor(currentStatus)}`}
+          >
+            {getStatusLabel(currentStatus)}
           </span>
         </div>
 
         {/* Progress Bar */}
-        <div className="relative pt-6">
-          <div className="flex justify-between">
+        <div className="relative pt-2 pb-2">
+
+          {/* Background Line */}
+          <div className="absolute top-6 left-[10%] right-[10%] h-1 bg-gray-300 rounded-full" />
+
+          {/* Orange Progress Line */}
+          <div
+            className="absolute top-6 left-[10%] h-1 bg-orange-500 rounded-full transition-all duration-500"
+            style={{
+              width: `${progress * 0.8}%`
+            }}
+          />
+
+          {/* Progress Steps */}
+          <div className="relative z-10 flex justify-between">
+
             {steps.map((step, index) => (
-              <div key={step} className="flex flex-col items-center flex-1">
-                <div className={`w-8 h-8 rounded-full flex items-center justify-center text-white text-sm ${
-                  index <= currentStep ? getStatusColor(step) : 'bg-gray-300'
-                }`}>
+              <div
+                key={step}
+                className="flex flex-col items-center w-1/5"
+              >
+
+                {/* Step Circle */}
+                <div
+                  className={`w-8 h-8 rounded-full flex items-center justify-center text-white text-sm ${
+                    index <= currentStep
+                      ? getStatusColor(step)
+                      : 'bg-gray-300'
+                  }`}
+                >
                   {index + 1}
                 </div>
-                <p className={`text-xs mt-2 ${index <= currentStep ? 'text-gray-800 font-semibold' : 'text-gray-400'}`}>
+
+                {/* Step Label */}
+                <p
+                  className={`text-xs text-center mt-3 ${
+                    index <= currentStep
+                      ? 'text-gray-800 font-semibold'
+                      : 'text-gray-400'
+                  }`}
+                >
                   {getStatusLabel(step)}
                 </p>
-                {index < steps.length - 1 && (
-                  <div className={`w-full h-1 mt-2 ${index < currentStep ? 'bg-orange-500' : 'bg-gray-300'}`} />
-                )}
+
               </div>
             ))}
+
           </div>
         </div>
 
-        <div className="mt-6 text-center">
-          {order?.status === 'delivered' ? (
-            <p className="text-green-500 font-bold">✅ Your order has been delivered!</p>
-          ) : order?.status === 'cancelled' ? (
-            <p className="text-red-500 font-bold">❌ Your order has been cancelled.</p>
+        {/* Delivery Message */}
+        <div className="mt-8 text-center">
+
+          {currentStatus === 'delivered' ? (
+            <p className="text-green-500 font-bold">
+              ✅ Your order has been delivered!
+            </p>
+          ) : currentStatus === 'cancelled' ? (
+            <p className="text-red-500 font-bold">
+              ❌ Your order has been cancelled.
+            </p>
           ) : (
-            <p className="text-gray-600">Your order is being processed. Estimated delivery: 30-45 minutes</p>
+            <p className="text-gray-600">
+              Your order is being processed. Estimated delivery: 30-45 minutes
+            </p>
           )}
+
         </div>
       </div>
 
-      <Link to="/orders" className="inline-block bg-orange-500 text-white px-6 py-2 rounded-lg hover:bg-orange-600">
+      {/* Back to Orders */}
+      <Link
+        to="/orders"
+        className="inline-block bg-orange-500 text-white px-6 py-2 rounded-lg hover:bg-orange-600"
+      >
         ← Back to Orders
       </Link>
+
     </div>
   );
 };
