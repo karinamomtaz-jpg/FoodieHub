@@ -1,96 +1,169 @@
+
 const mockBkashService = require('../services/mockBkashService');
 const Order = require('../models/Order');
+
+const FRONTEND_URL = (
+  process.env.FRONTEND_URL ||
+  'https://karinamomtaz-jpg.github.io/FoodieHub'
+).replace(/\/+$/, '');
+
+const redirectToPayment = (res, params = {}) => {
+  const query = new URLSearchParams(params).toString();
+
+  return res.redirect(
+    `${FRONTEND_URL}/#/mock-bkash-payment?${query}`
+  );
+};
 
 // Create Mock Payment
 exports.createMockPayment = async (req, res) => {
   try {
     console.log('Creating mock payment:', req.body);
+
     const { orderId, amount, bkashNumber } = req.body;
     const userId = req.user._id;
 
+    if (!orderId) {
+      return res.status(400).json({
+        success: false,
+        message: 'Order ID is required'
+      });
+    }
+
     const order = await Order.findById(orderId);
+
     if (!order) {
-      console.log('Order not found:', orderId);
-      return res.status(404).json({ message: 'Order not found' });
+      return res.status(404).json({
+        success: false,
+        message: 'Order not found'
+      });
     }
 
     if (order.user.toString() !== userId.toString()) {
-      return res.status(403).json({ message: 'Access denied' });
+      return res.status(403).json({
+        success: false,
+        message: 'Access denied'
+      });
     }
 
+    if (order.paymentStatus === 'completed') {
+      return res.status(400).json({
+        success: false,
+        message: 'Order is already paid'
+      });
+    }
+
+    const paymentAmount = order.totalAmount;
+
     const result = await mockBkashService.createPayment(
-      amount || order.totalAmount,
+      paymentAmount,
       orderId,
-      { phone: bkashNumber || '01711111111' }
+      { phone: bkashNumber || '' }
     );
 
-    //  Save payment ID to order with amount
     order.bkashPaymentID = result.paymentID;
     order.paymentStatus = 'pending';
+
     order.paymentDetails = {
       ...order.paymentDetails,
-      bkashNumber: bkashNumber,
+      bkashNumber: bkashNumber || '',
       paymentID: result.paymentID,
-      amount: amount || order.totalAmount
+      amount: paymentAmount
     };
+
     await order.save();
 
-    console.log('Payment created and saved:', result.paymentID, 'Amount:', result.amount);
-    res.json({
+    const paymentURL =
+      `${FRONTEND_URL}/#/mock-bkash-payment?` +
+      new URLSearchParams({
+        paymentID: result.paymentID,
+        orderId: order._id.toString(),
+        amount: String(paymentAmount)
+      }).toString();
+
+    console.log('Payment created:', result.paymentID);
+
+    return res.status(200).json({
       success: true,
       paymentID: result.paymentID,
-      bkashURL: result.bkashURL,
-      amount: result.amount
+      bkashURL: paymentURL,
+      amount: paymentAmount
     });
+
   } catch (error) {
     console.error('Mock Payment Error:', error);
-    res.status(500).json({ message: 'Failed to create payment', error: error.message });
+
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to create payment',
+      error: error.message
+    });
   }
 };
 
-//  Execute Mock Payment (Callback) - FIXED
+// Execute Mock Payment (Callback)
 exports.executeMockPayment = async (req, res) => {
   try {
-    console.log(' Executing mock payment:', req.query);
+    console.log('Executing mock payment:', req.query);
+
     const { paymentID, status } = req.query;
 
-    if (status === 'cancel' || status === 'failed') {
-      return res.redirect(`http://localhost:5173/mock-bkash-payment?status=failed`);
+    if (!paymentID || status === 'cancel' || status === 'failed') {
+      return redirectToPayment(res, {
+        status: 'failed'
+      });
     }
 
-    if (!paymentID) {
-      return res.redirect(`http://localhost:5173/mock-bkash-payment?status=failed`);
-    }
-
-    //  Find order by bkashPaymentID
-    const order = await Order.findOne({ bkashPaymentID: paymentID });
-    console.log(' Order found:', order ? order._id : 'NOT FOUND');
+    const order = await Order.findOne({
+      bkashPaymentID: paymentID
+    });
 
     if (!order) {
-      console.log(' Order not found for payment ID:', paymentID);
-      return res.redirect(`http://localhost:5173/mock-bkash-payment?status=failed`);
+      console.log('Order not found for payment:', paymentID);
+
+      return redirectToPayment(res, {
+        status: 'failed'
+      });
     }
 
-    // Execute payment
-    const result = await mockBkashService.executePayment(paymentID);
-    console.log('Payment executed:', result);
+    // Prevent duplicate payment execution
+    if (order.paymentStatus !== 'completed') {
+      const result = await mockBkashService.executePayment(paymentID);
 
-    //  Update order - COMPLETED + CONFIRMED
-    order.paymentStatus = 'completed';
-    order.orderStatus = 'confirmed';
-    order.paymentDetails = {
-      ...order.paymentDetails,
-      transactionID: result.transactionID,
-      amount: result.amount,
-      merchantInvoiceNumber: result.merchantInvoiceNumber
-    };
-    await order.save();
+      if (!result || !result.success) {
+        return redirectToPayment(res, {
+          status: 'failed'
+        });
+      }
 
-    console.log(' Order CONFIRMED:', order._id);
-    res.redirect(`http://localhost:5173/mock-bkash-payment?status=success`);
+      order.paymentStatus = 'completed';
+      order.orderStatus = 'confirmed';
+
+      order.paymentDetails = {
+        ...order.paymentDetails,
+        transactionID: result.transactionID,
+        amount: result.amount,
+        merchantInvoiceNumber: result.merchantInvoiceNumber
+      };
+
+      await order.save();
+    }
+
+    console.log('Order confirmed:', order._id);
+
+    return redirectToPayment(res, {
+      status: 'success',
+      paymentID,
+      orderId: order._id.toString(),
+      amount: String(order.totalAmount)
+    });
+
   } catch (error) {
-    console.error(' Execute Payment Error:', error);
-    res.redirect(`http://localhost:5173/mock-bkash-payment?status=failed`);
+    console.error('Execute Payment Error:', error);
+
+    return redirectToPayment(res, {
+      status: 'failed'
+    });
   }
 };
 
@@ -98,10 +171,18 @@ exports.executeMockPayment = async (req, res) => {
 exports.queryMockPayment = async (req, res) => {
   try {
     const { paymentID } = req.params;
+
     const result = await mockBkashService.queryPayment(paymentID);
-    res.json(result);
+
+    return res.json(result);
+
   } catch (error) {
-    res.status(500).json({ message: 'Failed to query payment', error: error.message });
+    console.error('Query Payment Error:', error);
+
+    return res.status(500).json({
+      message: 'Failed to query payment',
+      error: error.message
+    });
   }
 };
 
@@ -109,8 +190,15 @@ exports.queryMockPayment = async (req, res) => {
 exports.getAllTransactions = async (req, res) => {
   try {
     const transactions = await mockBkashService.getAllTransactions();
-    res.json(transactions);
+
+    return res.json(transactions);
+
   } catch (error) {
-    res.status(500).json({ message: 'Failed to get transactions', error: error.message });
+    console.error('Get Transactions Error:', error);
+
+    return res.status(500).json({
+      message: 'Failed to get transactions',
+      error: error.message
+    });
   }
 };
