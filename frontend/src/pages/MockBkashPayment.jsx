@@ -1,80 +1,103 @@
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import api from '../utils/api';
 
 const MockBkashPayment = () => {
-  const [loading, setLoading] = useState(false);
   const [paymentInfo, setPaymentInfo] = useState(null);
-  const [status, setStatus] = useState('pending');
+  const [status, setStatus] = useState('processing');
   const [countdown, setCountdown] = useState(5);
+  const [errorMessage, setErrorMessage] = useState('');
 
   const navigate = useNavigate();
   const location = useLocation();
+  const paymentStarted = useRef(false);
 
+  // Read payment information
   useEffect(() => {
-    const queryParams = new URLSearchParams(location.search);
+    const params = new URLSearchParams(location.search);
 
-    const paymentID = queryParams.get('paymentID');
-    const orderId = queryParams.get('orderId');
-    const amount = queryParams.get('amount');
-    const statusParam = queryParams.get('status');
+    const paymentID = params.get('paymentID');
+    const orderId = params.get('orderId');
+    const amount = params.get('amount');
+    const paymentStatus = params.get('status');
 
-    if (paymentID && orderId) {
+    if (paymentStatus === 'success') {
       setPaymentInfo({
-        paymentID,
-        orderId,
+        paymentID: paymentID || '',
+        orderId: orderId || '',
         amount: amount || '0'
       });
+      setStatus('success');
+      return;
     }
 
-    if (statusParam === 'success') {
-      setStatus('success');
-    } else if (
-      statusParam === 'cancel' ||
-      statusParam === 'failed'
-    ) {
+    if (paymentStatus === 'failed' || paymentStatus === 'cancel') {
       setStatus('failed');
+      return;
     }
+
+    if (!paymentID || !orderId || !amount) {
+      setStatus('failed');
+      setErrorMessage('Payment information is missing.');
+      return;
+    }
+
+    setPaymentInfo({
+      paymentID,
+      orderId,
+      amount
+    });
+
+    setStatus('processing');
   }, [location.search]);
 
+  // Automatically complete demo payment through backend
+  useEffect(() => {
+    if (!paymentInfo?.paymentID || status !== 'processing') return;
+    if (paymentStarted.current) return;
+
+    paymentStarted.current = true;
+
+    const baseURL = (api.defaults.baseURL || '').replace(/\/+$/, '');
+
+    if (!baseURL) {
+      setStatus('failed');
+      setErrorMessage('Backend API URL is not configured.');
+      return;
+    }
+
+    const callbackURL =
+      `${baseURL}/mock-payment/callback` +
+      `?paymentID=${encodeURIComponent(paymentInfo.paymentID)}` +
+      `&orderId=${encodeURIComponent(paymentInfo.orderId)}` +
+      `&amount=${encodeURIComponent(paymentInfo.amount)}` +
+      '&status=success';
+
+    window.location.replace(callbackURL);
+  }, [paymentInfo, status]);
+
+  // Redirect after success
   useEffect(() => {
     if (status !== 'success') return;
 
     const timer = setInterval(() => {
-      setCountdown((prev) => {
-        if (prev <= 1) {
+      setCountdown((previous) => {
+        if (previous <= 1) {
           clearInterval(timer);
-          navigate('/orders');
+          navigate('/orders', { replace: true });
           return 0;
         }
-        return prev - 1;
+
+        return previous - 1;
       });
     }, 1000);
 
     return () => clearInterval(timer);
   }, [status, navigate]);
 
-  const handleConfirmPayment = () => {
-    if (!paymentInfo) return;
-
-    setLoading(true);
-
-    const baseURL = api.defaults.baseURL.replace(/\/+$/, '');
-
-    const callbackURL =
-      `${baseURL}/mock-payment/callback` +
-      `?paymentID=${encodeURIComponent(paymentInfo.paymentID)}` +
-      '&status=success';
-
-    window.location.href = callbackURL;
-  };
-
-  const handleCancelPayment = () => {
-    navigate('/cart');
-  };
-
   const handleRetry = () => {
+    paymentStarted.current = false;
     navigate('/checkout');
   };
 
@@ -109,35 +132,33 @@ const MockBkashPayment = () => {
           </p>
 
           <div className="mt-4 bg-gray-50 rounded-xl p-4 text-left">
-
-            <div className="flex justify-between py-1">
+            <div className="flex justify-between py-2 gap-3">
               <span className="text-gray-500">Payment ID</span>
-              <span className="font-mono text-sm">
+              <span className="font-mono text-sm break-all text-right">
                 {paymentInfo?.paymentID || 'N/A'}
               </span>
             </div>
 
-            <div className="flex justify-between py-1">
+            <div className="flex justify-between py-2 gap-3">
               <span className="text-gray-500">Order ID</span>
               <span className="font-mono text-sm">
                 {paymentInfo?.orderId?.slice(-8) || 'N/A'}
               </span>
             </div>
 
-            <div className="flex justify-between py-1">
+            <div className="flex justify-between py-2">
               <span className="text-gray-500">Amount</span>
               <span className="font-bold text-orange-500">
-                ৳{paymentInfo?.amount || 0}
+                ৳{paymentInfo?.amount || '0'}
               </span>
             </div>
 
-            <div className="flex justify-between py-1">
+            <div className="flex justify-between py-2">
               <span className="text-gray-500">Status</span>
               <span className="text-green-600 font-semibold">
                 Completed
               </span>
             </div>
-
           </div>
 
           <p className="text-gray-400 text-sm mt-4">
@@ -150,7 +171,6 @@ const MockBkashPayment = () => {
           >
             View Orders
           </button>
-
         </div>
       </div>
     );
@@ -183,145 +203,42 @@ const MockBkashPayment = () => {
           </h2>
 
           <p className="text-gray-500 mt-2">
-            Your transaction could not be completed.
+            {errorMessage || 'Your transaction could not be completed.'}
           </p>
 
-          <div className="mt-6 flex gap-3">
-            <button
-              onClick={handleRetry}
-              className="flex-1 bg-orange-500 text-white py-3 rounded-xl hover:bg-orange-600 font-semibold"
-            >
-              Try Again
-            </button>
-
-            <button
-              onClick={handleCancelPayment}
-              className="flex-1 bg-gray-200 text-gray-700 py-3 rounded-xl hover:bg-gray-300 font-semibold"
-            >
-              Back to Cart
-            </button>
-          </div>
-
+          <button
+            onClick={handleRetry}
+            className="mt-6 w-full bg-orange-500 text-white py-3 rounded-xl hover:bg-orange-600 font-semibold"
+          >
+            Try Again
+          </button>
         </div>
       </div>
     );
   }
 
-  // LOADING PAGE
-  if (!paymentInfo) {
-    return (
-      <div className="min-h-screen bg-gray-100 flex items-center justify-center">
-        <p className="text-gray-500">
-          Loading payment information...
-        </p>
-      </div>
-    );
-  }
-
-  // PAYMENT PAGE
+  // PROCESSING PAGE
   return (
     <div className="min-h-screen bg-gray-100 flex items-center justify-center p-4">
+      <div className="bg-white rounded-2xl shadow-xl max-w-md w-full p-8 text-center">
 
-      <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full overflow-hidden">
+        <div className="text-4xl mb-5">💳</div>
 
-        <div className="bg-gradient-to-r from-pink-600 to-pink-700 px-6 py-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <span className="text-2xl">💳</span>
-              <span className="text-white font-bold text-lg">
-                bKash
-              </span>
-            </div>
+        <h2 className="text-2xl font-bold text-gray-800">
+          Processing Payment
+        </h2>
 
-            <span className="text-white/80 text-sm">
-              Demo Payment
-            </span>
-          </div>
+        <p className="text-gray-500 mt-3">
+          Please wait while your demo payment is being processed.
+        </p>
+
+        <div className="mt-6 flex justify-center">
+          <div className="w-10 h-10 border-4 border-pink-200 border-t-pink-600 rounded-full animate-spin"></div>
         </div>
 
-        <div className="p-6">
-
-          <div className="text-center py-4 border-b border-gray-100">
-            <p className="text-gray-500 text-sm">
-              Amount to Pay
-            </p>
-
-            <p className="text-3xl font-bold text-gray-800">
-              ৳{paymentInfo.amount}
-            </p>
-          </div>
-
-          <div className="py-4 space-y-3">
-
-            <div className="flex justify-between items-center">
-              <span className="text-gray-500 text-sm">
-                Payment ID
-              </span>
-              <span className="font-mono text-sm">
-                {paymentInfo.paymentID}
-              </span>
-            </div>
-
-            <div className="flex justify-between items-center">
-              <span className="text-gray-500 text-sm">
-                Order ID
-              </span>
-              <span className="font-mono text-sm">
-                #{paymentInfo.orderId.slice(-8)}
-              </span>
-            </div>
-
-            <div className="flex justify-between items-center">
-              <span className="text-gray-500 text-sm">
-                Status
-              </span>
-              <span className="px-3 py-1 bg-yellow-100 text-yellow-700 rounded-full text-sm">
-                Pending
-              </span>
-            </div>
-
-          </div>
-
-          <div className="bg-pink-50 rounded-xl p-4 mb-6">
-            <p className="text-pink-700 text-sm font-medium">
-              📌 Payment Details
-            </p>
-            <p className="text-pink-600 text-xs mt-1">
-              Merchant: FoodieHub
-            </p>
-            <p className="text-pink-600 text-xs">
-              Reference: Order #{paymentInfo.orderId.slice(-8)}
-            </p>
-            <p className="text-pink-600 text-xs mt-2">
-              This is a simulated payment for project demonstration.
-            </p>
-          </div>
-
-          <div className="flex gap-3">
-
-            <button
-              onClick={handleConfirmPayment}
-              disabled={loading}
-              className="flex-1 bg-orange-500 text-white py-3 rounded-xl hover:bg-orange-600 disabled:bg-gray-400 font-semibold"
-            >
-              {loading ? 'Processing...' : 'Confirm Payment'}
-            </button>
-
-            <button
-              onClick={handleCancelPayment}
-              disabled={loading}
-              className="px-6 py-3 border border-red-500 text-red-500 rounded-xl hover:bg-red-50 font-semibold"
-            >
-              Cancel
-            </button>
-
-          </div>
-
-          <p className="text-xs text-gray-400 text-center mt-4">
-            FoodieHub Demo Payment
-          </p>
-
-        </div>
+        <p className="text-xs text-gray-400 mt-6">
+          FoodieHub Demo Payment
+        </p>
       </div>
     </div>
   );
