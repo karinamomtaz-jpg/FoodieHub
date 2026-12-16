@@ -154,7 +154,7 @@ const Checkout = () => {
 
       if (paymentResponse.data.success) {
         // Redirect to mock payment page with amount
-        window.location.href = `${paymentResponse.data.bkashURL}&amount=${grandTotal}`;
+       window.location.href = paymentResponse.data.bkashURL;
       }
     } catch (error) {
       console.error('bKash Payment Error:', error);
